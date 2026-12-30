@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tesla 远程控制</title>
+<style>
+  :root {
+    --bg: #07090d; --panel: #10141c; --line: #222a38; --text: #e8edf6; --muted: #8b97ab;
+    --accent: #e82127; --accent2: #ff4b52; --ok: #2dd4a7; --warn: #ffb020;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", Arial, sans-serif; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 14px; padding: 12px 18px;
+    background: linear-gradient(180deg, #121722, #0c1017); border-bottom: 1px solid var(--line); flex: none; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .3px; }
+  .logo { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(145deg, #ff3b41, #b31217);
+    display: grid; place-items: center; box-shadow: 0 4px 14px rgba(232,33,39,.35); }
+  .logo svg { width: 18px; height: 18px; }
+  .brand small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; letter-spacing: 0; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted);
+    background: #0b0f16; border: 1px solid var(--line); padding: 6px 12px; border-radius: 999px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 8px currentColor; }
+  .dot.ok { background: var(--ok); color: var(--ok); }
+  .dot.bad { background: var(--accent); color: var(--accent); }
+  .spacer { flex: 1; }
+  button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line);
+    background: #141a24; color: var(--text); padding: 8px 13px; display: inline-flex; align-items: center; gap: 7px;
+    transition: background .15s, border-color .15s, transform .06s; white-space: nowrap; font-size: 13px; }
+  button:hover { background: #1a2230; border-color: #33415a; }
+  button:active { transform: scale(.97); }
+  button.primary { background: linear-gradient(145deg, #ef2b31, #c0141a); border-color: #e82127; font-weight: 600; }
+  button.primary:hover { background: linear-gradient(145deg, #ff4046, #d0181f); }
+  button svg { width: 15px; height: 15px; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 16px 18px 10px; gap: 12px; }
+  .stage-wrap { position: relative; flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+  .stage { position: relative; aspect-ratio: 1920 / 1200; height: 100%; max-height: 100%; max-width: 100%;
+    background: #000; border-radius: 16px; overflow: hidden; border: 1px solid #232c3c;
+    box-shadow: 0 24px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.02) inset; }
+  #screen { display: block; width: 100%; height: 100%; object-fit: contain; background: #000;
+    cursor: crosshair; touch-action: none; user-select: none; -webkit-user-drag: none; }
+  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column;
+    gap: 12px; background: rgba(5,7,11,.82); backdrop-filter: blur(4px); transition: opacity .25s; z-index: 2; text-align: center; padding: 24px; }
+  .overlay.hide { opacity: 0; pointer-events: none; }
+  .overlay h2 { margin: 0; font-size: 17px; }
+  .overlay p { margin: 0; color: var(--muted); font-size: 13px; max-width: 460px; line-height: 1.6; }
+  .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #2a3344; border-top-color: var(--accent2); animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .ripple { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.85); pointer-events: none; z-index: 3; animation: rip .45s ease-out forwards; }
+  @keyframes rip { from { transform: scale(.4); opacity: .95; } to { transform: scale(2.1); opacity: 0; } }
+  .swipe-line { position: absolute; height: 3px; border-radius: 3px; background: rgba(232,33,39,.85);
+    transform-origin: 0 50%; pointer-events: none; z-index: 3; animation: fade .5s ease-out forwards; }
+  @keyframes fade { to { opacity: 0; } }
+  footer { flex: none; display: flex; align-items: center; gap: 18px; padding: 8px 20px 12px;
+    color: var(--muted); font-size: 12.5px; justify-content: center; }
+  footer b { color: #cfd8e6; font-weight: 600; }
+  .kbd { border: 1px solid #2c3648; border-radius: 5px; padding: 1px 6px; font-size: 11px; color: #c6d0e0; background: #10151e; }
+  .toast { position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%) translateY(16px); opacity: 0;
+    background: #171e2a; border: 1px solid #2d3a4f; padding: 9px 16px; border-radius: 999px; font-size: 13px;
+    transition: all .22s; pointer-events: none; z-index: 20; box-shadow: 0 10px 28px rgba(0,0,0,.45); }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; z-index: 30; }
+  .modal-bg.show { display: flex; }
+  .modal { width: min(460px, 92vw); background: #111722; border: 1px solid #263144; border-radius: 16px; padding: 20px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  .modal h3 { margin: 0 0 6px; font-size: 16px; }
+  .modal p { margin: 0 0 16px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .field label { font-size: 12.5px; color: var(--muted); }
+  .field input { background: #0a0f16; border: 1px solid #2b3648; border-radius: 10px; padding: 10px 12px; color: var(--text);
+    font: inherit; font-size: 13.5px; outline: none; }
+  .field input:focus { border-color: var(--accent2); }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .live-badge { position: absolute; top: 12px; left: 12px; z-index: 4; display: flex; align-items: center; gap: 6px;
+    background: rgba(5,7,11,.62); backdrop-filter: blur(6px); padding: 5px 10px; border-radius: 999px; font-size: 11.5px; color: #dfe6f0;
+    opacity: 0; transition: opacity .3s; pointer-events: none; }
+  .live-badge.show { opacity: 1; }
+  .live-badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2.4c3.6 0 6.8 1.3 9.2 3.5l-2 2.1A10.5 10.5 0 0 0 12 5.6c-2.8 0-5.3 1-7.2 2.4L2.8 5.9A13.5 13.5 0 0 1 12 2.4Zm0 5.2c2.1 0 4 .7 5.5 1.9l-2 2.1A5.8 5.8 0 0 0 12 10.5c-1.3 0-2.5.4-3.5 1.1l-2-2.1A8.9 8.9 0 0 1 12 7.6Zm-2.5 4.6h5l-1 1.1c-.2.2-.5.3-.8.3h-1.4c-.3 0-.6-.1-.8-.3l-1-1.1Zm.8 2.4h3.4c.5 1.6.3 3-.6 4.2-.4.5-1.1.8-1.1.8s-.7-.3-1.1-.8c-.9-1.2-1.1-2.6-.6-4.2Z" fill="#fff"/></svg></div>
+    <div>Tesla 远程控制<small>车机屏幕实时观看 · 点击 / 滑动操作</small></div>
+  </div>
+  <div class="status" id="statusBox"><span class="dot" id="dot"></span><span id="statusText">正在连接车机…</span></div>
+  <div class="spacer"></div>
+  <button type="button" class="primary" id="btnWake" title="唤醒并点亮车机屏幕">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M5.6 5.6l2.1 2.1M3 12h3M18 12h3M16.3 7.7l2.1-2.1"/><circle cx="12" cy="14" r="4.2"/></svg>
+    点亮屏幕
+  </button>
+  <button type="button" id="btnRefresh" title="立即刷新画面">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/></svg>
+    刷新
+  </button>
+  <button type="button" id="btnFull" title="全屏">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+    全屏
+  </button>
+  <button type="button" id="btnSettings" title="设置车机地址">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.6h0a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.6 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.6 1Z"/></svg>
+    设置
+  </button>
+</header>
+
+<main>
+  <div class="stage-wrap">
+    <div class="stage" id="stage">
+      <img id="screen" alt="车机屏幕" draggable="false">
+      <div class="live-badge" id="liveBadge"><i></i>实时画面</div>
+      <div class="overlay" id="overlay">
+        <div class="spinner" id="spinner"></div>
+        <h2 id="ovTitle">正在连接车机屏幕…</h2>
+        <p id="ovDesc">首次连接通过 SSH 建立通道需要几秒钟；如果画面黑屏，点右上角「点亮屏幕」。</p>
+      </div>
+    </div>
+  </div>
+  <footer>
+    <span><b>单击</b> 车机对应位置</span>
+    <span><b>按住拖动</b> 滑动（如翻页 / 返回）</span>
+    <span>黑屏时点 <b>点亮屏幕</b></span>
+    <span><span class="kbd">F</span> 全屏 · <span class="kbd">R</span> 刷新</span>
+  </footer>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal-bg" id="modalBg">
+  <div class="modal">
+    <h3>连接设置</h3>
+    <p>通过 Tailscale SSH 控制车机（root 用户）。默认自动在 Tailscale 里查找在线的车机节点；如果找不到或车机 IP 变了，可在这里手动填写。</p>
+    <div class="field">
+      <label>车机 Tailscale IP / 主机名（留空 = 自动检测）</label>
+      <input id="hostInput" placeholder="例如 100.119.94.63" spellcheck="false" autocomplete="off">
+    </div>
+    <div class="modal-actions">
+      <button type="button" id="btnCancelCfg">取消</button>
+      <button type="button" class="primary" id="btnSaveCfg">保存并重连</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const TOKEN = "__TOKEN__";
+const INIT_HOST = "__HOST__";
+const $ = (s) => document.querySelector(s);
+const img = $("#screen"), overlay = $("#overlay"), stage = $("#stage"), dot = $("#dot");
+const statusText = $("#statusText"), toastEl = $("#toast"), liveBadge = $("#liveBadge");
+let polling = false, timer = null, blobUrl = null, failCount = 0, dragging = null, lastTapAt = 0;
+
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => toastEl.classList.remove("show"), 1800);
+}
+function setStatus(kind, text) {
+  dot.className = "dot " + (kind || "");
+  statusText.textContent = text;
+}
+function headers(extra) {
+  const h = { "X-Tesla-Remote-Token": TOKEN };
+  return extra ? Object.assign(h, extra) : h;
+}
+async function api(path, opts) {
+  opts = opts || {};
+  opts.headers = headers(opts.body ? { "Content-Type": "application/json" } : null);
+  if (opts.body && typeof opts.body !== "string") opts.body = JSON.stringify(opts.body);
+  const r = await fetch(path + (path.includes("?") ? "&" : "?") + "t=" + Date.now(), Object.assign({ cache: "no-store" }, opts));
+  let j = null;
+  try { j = await r.json(); } catch (e) { /* ignore */ }
+  return { ok: r.ok, status: r.status, json: j };
+}
+async function wake(silent) {
+  if (!silent) toast("正在发送点亮指令…");
+  try {
+    const r = await api("/api/wake", { method: "POST", body: {} });
+    if (r.ok) { if (!silent) toast("已点亮屏幕"); setTimeout(frame, 500); }
+    else if (!silent) toast("点亮失败：" + ((r.json && r.json.error) || r.status));
+  } catch (e) { if (!silent) toast("点亮失败：" + e); }
+}
+async function refreshStatus() {
+  try {
+    const r = await api("/api/status");
+    if (r.ok && r.json) {
+      if (r.json.connected) setStatus("ok", "已连接 · " + r.json.host);
+      else setStatus("bad", "车机离线 · " + r.json.host);
+    }
+  } catch (e) { setStatus("bad", "本机服务未响应"); }
+}
+function hideOverlay() { overlay.classList.add("hide"); liveBadge.classList.add("show"); }
+function showOverlay(title, desc, spin) {
+  overlay.classList.remove("hide");
+  liveBadge.classList.remove("show");
+  $("#ovTitle").textContent = title;
+  $("#ovDesc").textContent = desc || "";
+  $("#spinner").style.display = spin === false ? "none" : "";
+}
+async function frame() {
+  if (polling) return;
+  polling = true;
+  try {
+    const r = await fetch("/api/screen?t=" + Date.now(), { cache: "no-store", headers: headers() });
+    if (r.ok) {
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      img.src = url;
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      blobUrl = url;
+      failCount = 0;
+      hideOverlay();
+      setStatus("ok", "已连接 · " + (INIT_HOST || "车机"));
+    } else {
+      let msg = "抓屏失败（HTTP " + r.status + "）";
+      try { const j = await r.json(); if (j && j.error) msg = j.error; } catch (e) { /* ignore */ }
+      failCount++;
+      if (failCount === 1) showOverlay("暂时拿不到车机画面", msg, false);
+      setStatus("bad", "连接异常");
+    }
+  } catch (e) {
+    failCount++;
+    if (failCount === 1) showOverlay("本机服务连接中断", String(e), false);
+    setStatus("bad", "本机服务未响应");
+  }
+  polling = false;
+  schedule();
+}
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(() => { if (!document.hidden) frame(); else schedule(); }, 700);
+}
+function coords(ev) {
+  const r = img.getBoundingClientRect();
+  const x = Math.round((ev.clientX - r.left) * 1920 / Math.max(1, r.width));
+  const y = Math.round((ev.clientY - r.top) * 1200 / Math.max(1, r.height));
+  return { x: Math.max(0, Math.min(1919, x)), y: Math.max(0, Math.min(1199, y)) };
+}
+function ripple(x, y) {
+  const r = img.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+  const el = document.createElement("div");
+  el.className = "ripple";
+  el.style.left = (r.left - sr.left + x * r.width / 1920) + "px";
+  el.style.top = (r.top - sr.top + y * r.height / 1200) + "px";
+  stage.appendChild(el);
+  setTimeout(() => el.remove(), 520);
+}
+function swipeLine(a, b) {
+  const r = img.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+  const x1 = r.left - sr.left + a.x * r.width / 1920, y1 = r.top - sr.top + a.y * r.height / 1200;
+  const x2 = r.left - sr.left + b.x * r.width / 1920, y2 = r.top - sr.top + b.y * r.height / 1200;
+  const len = Math.hypot(x2 - x1, y2 - y1), ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+  const el = document.createElement("div");
+  el.className = "swipe-line";
+  el.style.left = x1 + "px"; el.style.top = (y1 - 1.5) + "px";
+  el.style.width = len + "px"; el.style.transform = "rotate(" + ang + "deg)";
+  stage.appendChild(el);
+  setTimeout(() => el.remove(), 600);
+}
+async function sendTap(a, b) {
+  const body = b ? { x: a.x, y: a.y, x2: b.x, y2: b.y } : { x: a.x, y: a.y };
+  if (b) swipeLine(a, b); else ripple(a.x, a.y);
+  try {
+    const r = await api("/api/tap", { method: "POST", body });
+    if (r.ok) { toast(b ? "已滑动" : "已点击 (" + a.x + ", " + a.y + ")"); }
+    else toast("操作失败：" + ((r.json && r.json.error) || r.status));
+  } catch (e) { toast("操作失败：" + e); }
+  clearTimeout(timer);
+  timer = setTimeout(frame, 380);
+}
+img.addEventListener("pointerdown", (ev) => {
+  ev.preventDefault();
+  if (Date.now() - lastTapAt < 250) return;
+  dragging = coords(ev);
+  try { img.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+});
+img.addEventListener("pointerup", (ev) => {
+  if (!dragging) return;
+  lastTapAt = Date.now();
+  const up = coords(ev), down = dragging;
+  dragging = null;
+  const dx = up.x - down.x, dy = up.y - down.y;
+  if (Math.hypot(dx, dy) > 26) sendTap(down, up); else sendTap(up, null);
+});
+img.addEventListener("pointercancel", () => { dragging = null; });
+img.addEventListener("dragstart", (e) => e.preventDefault());
+
+$("#btnWake").onclick = () => wake(false);
+$("#btnRefresh").onclick = () => { toast("刷新中…"); frame(); };
+$("#btnFull").onclick = () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => toast("无法进入全屏"));
+  else document.exitFullscreen();
+};
+function openCfg(){ $("#hostInput").value = INIT_HOST && !/^100\./.test(INIT_HOST) ? INIT_HOST : (INIT_HOST || ""); $('#modalBg').classList.add('show'); $("#hostInput").focus(); }
+$("#btnSettings").onclick = openCfg;
+$("#btnCancelCfg").onclick = () => $("#modalBg").classList.remove("show");
+$("#modalBg").onclick = (e) => { if (e.target.id === "modalBg") $("#modalBg").classList.remove("show"); };
+$("#btnSaveCfg").onclick = async () => {
+  const host = $("#hostInput").value.trim();
+  const r = await api("/api/config", { method: "POST", body: { host } });
+  if (r.ok && r.json) { toast("已保存：" + r.json.host); $("#modalBg").classList.remove("show"); failCount = 0; refreshStatus(); setTimeout(frame, 200); }
+  else toast("保存失败");
+};
+document.addEventListener("keydown", (e) => {
+  if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  if (e.key === "f" || e.key === "F") $("#btnFull").click();
+  if (e.key === "r" || e.key === "R") $("#btnRefresh").click();
+  if (e.key === "w" || e.key === "W") wake(false);
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) frame(); });
+
+refreshStatus();
+setTimeout(() => wake(true), 800);
+frame();
+setInterval(refreshStatus, 6000);
+</script>
+</body>
+</html>
