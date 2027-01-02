@@ -1,3 +1,5 @@
+<h1 align="center">⚠️ 不提供教学 · 所有项目都自己研究 · 也不要问 · 再这样下去停更了 · 没有什么义务了 ⚠️</h1>
+
 # Tesla 远程控制（macOS）
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2011%2B-blue)](https://www.apple.com/macos/)
